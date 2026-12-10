@@ -1,0 +1,96 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: feedwatch-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-feedwatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feedwatch_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-feedwatch}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - feedwatch_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-feedwatch} -d ${POSTGRES_DB:-feedwatch}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: feedwatch-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-feedwatch}:${POSTGRES_PASSWORD:-feedwatch_dev_password}@postgres:5432/${POSTGRES_DB:-feedwatch}
+      DATABASE_SYNC_URL: postgresql+psycopg://${POSTGRES_USER:-feedwatch}:${POSTGRES_PASSWORD:-feedwatch_dev_password}@postgres:5432/${POSTGRES_DB:-feedwatch}
+      SECRET_KEY: ${SECRET_KEY:-change_this_secret_key_in_production_deployment_32bytes}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@feedwatch.local}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-FeedWatchAdmin123!}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:8080}
+      ENABLE_EMBEDDED_SCHEDULER: "false"
+      ALLOW_LOCAL_FIXTURE_HOSTS: ${ALLOW_LOCAL_FIXTURE_HOSTS:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.scripts.seed_admin &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: feedwatch-scheduler
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8000}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-feedwatch}:${POSTGRES_PASSWORD:-feedwatch_dev_password}@postgres:5432/${POSTGRES_DB:-feedwatch}
+      DATABASE_SYNC_URL: postgresql+psycopg://${POSTGRES_USER:-feedwatch}:${POSTGRES_PASSWORD:-feedwatch_dev_password}@postgres:5432/${POSTGRES_DB:-feedwatch}
+      SECRET_KEY: ${SECRET_KEY:-change_this_secret_key_in_production_deployment_32bytes}
+      ALLOW_LOCAL_FIXTURE_HOSTS: ${ALLOW_LOCAL_FIXTURE_HOSTS:-false}
+      SCHEDULER_POLL_INTERVAL_SECONDS: ${SCHEDULER_POLL_INTERVAL_SECONDS:-5}
+      SCHEDULER_HEARTBEAT_INTERVAL_SECONDS: ${SCHEDULER_HEARTBEAT_INTERVAL_SECONDS:-10}
+      SCHEDULER_MAX_CONCURRENT_JOBS: ${SCHEDULER_MAX_CONCURRENT_JOBS:-4}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    command: ["python", "-m", "app.scheduler.worker"]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    container_name: feedwatch-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+
+volumes:
+  feedwatch_pgdata:
+    driver: local

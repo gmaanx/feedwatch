@@ -1,0 +1,85 @@
+name: FeedWatch CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: feedwatch
+          POSTGRES_PASSWORD: feedwatch_dev_password
+          POSTGRES_DB: feedwatch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --python 3.12
+
+      - name: Install Playwright Chromium
+        working-directory: backend
+        run: uv run playwright install --with-deps chromium
+
+      - name: Lint with Ruff
+        working-directory: backend
+        run: uv run ruff check app tests
+
+      - name: Run Alembic migrations
+        working-directory: backend
+        env:
+          DATABASE_SYNC_URL: postgresql+psycopg://feedwatch:feedwatch_dev_password@127.0.0.1:5432/feedwatch_test
+        run: uv run alembic upgrade head
+
+      - name: Run unit, integration, security, and E2E tests
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://feedwatch:feedwatch_dev_password@127.0.0.1:5432/feedwatch_test
+          TEST_DATABASE_SYNC_URL: postgresql+psycopg://feedwatch:feedwatch_dev_password@127.0.0.1:5432/feedwatch_test
+        run: uv run pytest -v --tb=short
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Production Vite build
+        working-directory: frontend
+        run: npm run build

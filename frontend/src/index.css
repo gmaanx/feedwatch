@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --fw-font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --fw-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--fw-font-sans);
+    color: #18181b;
+    background-color: #fafafa;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--fw-font-mono);
+  }
+
+  /* Contain scroll inside native modal dialogs without shifting root scrollbar */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(24 24 27 / 0.45);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  /* Accessible post-interaction form validation cues */
+  input:user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: #dc2626;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex="0"]:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
